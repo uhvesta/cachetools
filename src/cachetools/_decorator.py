@@ -37,6 +37,7 @@ class _BasicMixin:
 class _LockedMixin:
     def __init__(self, func):
         self.__func = func
+        self.__epoch = 0
 
     def __call__(self, /, *args, **kwargs):
         cache = self.cache
@@ -47,9 +48,11 @@ class _LockedMixin:
             try:
                 return cache[key]
             except KeyError:
-                pass  # key not found
+                epoch = self.__epoch
         val = self.__func(*args, **kwargs)
         with lock:
+            if epoch != self.__epoch:
+                return val
             try:
                 # In case of a race condition, i.e. if another thread
                 # stored a value for this key while we were calling
@@ -61,6 +64,7 @@ class _LockedMixin:
     def cache_clear(self):
         with self.cache_lock:
             self.cache.clear()
+            self.__epoch += 1
 
 
 class _ConditionMixin:
@@ -68,6 +72,7 @@ class _ConditionMixin:
         from threading import get_ident
 
         self.__func = func
+        self.__epoch = 0
         self.__get_ident = get_ident
         self.__pending = {}  # maps keys to the calling thread
 
@@ -90,16 +95,18 @@ class _ConditionMixin:
                     return cache[key]
                 except KeyError:
                     self.__pending[key] = self.__get_ident()
+                    epoch = self.__epoch
                     recursive = False
         if recursive:
             return self.__func(*args, **kwargs)
         try:
             val = self.__func(*args, **kwargs)
             with lock:
-                try:
-                    cache[key] = val
-                except ValueError:
-                    pass  # value too large
+                if epoch == self.__epoch:
+                    try:
+                        cache[key] = val
+                    except ValueError:
+                        pass  # value too large
                 return val
         finally:
             with lock:
@@ -109,6 +116,7 @@ class _ConditionMixin:
     def cache_clear(self):
         with self.cache_lock:
             self.cache.clear()
+            self.__epoch += 1
 
 
 class _InfoMixin:
@@ -147,6 +155,7 @@ class _LockedInfoMixin:
         self.__func = func
         self.__info = info
         self.__hits = self.__misses = 0
+        self.__epoch = 0
 
     def __call__(self, /, *args, **kwargs):
         cache = self.cache
@@ -160,8 +169,11 @@ class _LockedInfoMixin:
                 return result
             except KeyError:
                 self.__misses += 1
+                epoch = self.__epoch
         val = self.__func(*args, **kwargs)
         with lock:
+            if epoch != self.__epoch:
+                return val
             try:
                 # In case of a race condition, i.e. if another thread
                 # stored a value for this key while we were calling
@@ -174,6 +186,7 @@ class _LockedInfoMixin:
         with self.cache_lock:
             self.cache.clear()
             self.__hits = self.__misses = 0
+            self.__epoch += 1
 
     def cache_info(self):
         with self.cache_lock:
@@ -187,6 +200,7 @@ class _ConditionInfoMixin:
         self.__func = func
         self.__info = info
         self.__hits = self.__misses = 0
+        self.__epoch = 0
         self.__get_ident = get_ident
         self.__pending = {}  # maps keys to the calling thread
 
@@ -213,16 +227,18 @@ class _ConditionInfoMixin:
                 except KeyError:
                     self.__pending[key] = self.__get_ident()
                     self.__misses += 1
+                    epoch = self.__epoch
                     recursive = False
         if recursive:
             return self.__func(*args, **kwargs)
         try:
             val = self.__func(*args, **kwargs)
             with lock:
-                try:
-                    cache[key] = val
-                except ValueError:
-                    pass  # value too large
+                if epoch == self.__epoch:
+                    try:
+                        cache[key] = val
+                    except ValueError:
+                        pass  # value too large
                 return val
         finally:
             with lock:
@@ -233,6 +249,7 @@ class _ConditionInfoMixin:
         with self.cache_lock:
             self.cache.clear()
             self.__hits = self.__misses = 0
+            self.__epoch += 1
 
     def cache_info(self):
         with self.cache_lock:

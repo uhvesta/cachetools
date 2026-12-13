@@ -324,3 +324,43 @@ class ThreadingTest(unittest.TestCase):
         cached_result = next(iter(cache.values()))
         for result in results:
             self.assertIs(result, cached_result)
+
+    def test_cached_clear_race(self):
+        for info in (False, True):
+            for use_condition in (False, True):
+                with self.subTest(info=info, use_condition=use_condition):
+                    value = 1
+                    cache = LRUCache(1)
+                    kwargs = {"info": info}
+                    if use_condition:
+                        kwargs["condition"] = Condition()
+                    else:
+                        kwargs["lock"] = Lock()
+
+                    @cached(cache, **kwargs)
+                    def func():
+                        result = value
+                        return result
+
+                    def reader():
+                        func()
+
+                    def clearer():
+                        nonlocal value
+                        value = 2
+                        func.cache_clear()
+
+                    t1 = Thread(target=reader)
+                    t2 = Thread(target=clearer)
+                    t1.start()
+                    t2.start()
+                    t1.join(timeout=self.TIMEOUT)
+                    t2.join(timeout=self.TIMEOUT)
+                    self.assertFalse(t1.is_alive())
+                    self.assertFalse(t2.is_alive())
+                    if info:
+                        cache_info = func.cache_info()
+                        self.assertEqual(cache_info.hits, 0)
+                        self.assertEqual(cache_info.misses, len(cache))
+                        self.assertEqual(cache_info.currsize, len(cache))
+                    self.assertEqual(func(), 2)
