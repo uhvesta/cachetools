@@ -154,12 +154,13 @@ class _Unbound:
         if self.__receiver is None:
             import inspect
 
-            self.__receiver = ""
+            receiver = ""
             try:
                 param = next(iter(inspect.signature(self).parameters.values()))
             except (ValueError, StopIteration):
                 pass  # no signature, or no parameters at all
             else:
                 if param.kind is param.POSITIONAL_OR_KEYWORD:
-                    self.__receiver = param.name
+                    receiver = param.name
+            self.__receiver = receiver
         return kwargs.pop(self.__receiver, None)
