@@ -324,3 +324,31 @@ class ThreadingTest(unittest.TestCase):
         cached_result = next(iter(cache.values()))
         for result in results:
             self.assertIs(result, cached_result)
+
+    def test_cachedmethod_unbound_keyword_receiver(self):
+        class Cached:
+            def __init__(self, cache):
+                self.cache = cache
+
+            @cachedmethod(lambda self: self.cache)
+            def method(self, value):
+                return value
+
+        instances = [Cached(LRUCache(2)) for _ in range(self.NTHREADS)]
+        errors = []
+        results = [None] * self.NTHREADS
+
+        def run(index):
+            try:
+                results[index] = Cached.method(self=instances[index], value=index)
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [Thread(target=run, args=[i]) for i in range(self.NTHREADS)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=self.TIMEOUT)
+            self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(results, list(range(self.NTHREADS)))
